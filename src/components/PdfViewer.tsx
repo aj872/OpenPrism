@@ -9,14 +9,13 @@ export interface PdfViewerHandle { scrollTo: (page: number, y: number) => void }
 
 interface Props {
   url: string | null
-  version: number
   onInverseSync: (page: number, x: number, y: number) => void
   empty: React.ReactNode
 }
 
 interface PageInfo { width: number; height: number }
 
-const PdfViewer = forwardRef<PdfViewerHandle, Props>(function PdfViewer({ url, version, onInverseSync, empty }, ref) {
+const PdfViewer = forwardRef<PdfViewerHandle, Props>(function PdfViewer({ url, onInverseSync, empty }, ref) {
   const scroller = useRef<HTMLDivElement>(null)
   const pagesRef = useRef<HTMLDivElement>(null)
   const [pages, setPages] = useState<PageInfo[]>([])
@@ -32,7 +31,7 @@ const PdfViewer = forwardRef<PdfViewerHandle, Props>(function PdfViewer({ url, v
   useEffect(() => {
     if (!url) return
     let cancelled = false
-    const task = pdfjs.getDocument({ url: `${url}?v=${version}` })
+    const task = pdfjs.getDocument({ url })
     task.promise.then(async (doc) => {
       if (cancelled) return task.destroy()
       const infos: PageInfo[] = []
@@ -50,7 +49,7 @@ const PdfViewer = forwardRef<PdfViewerHandle, Props>(function PdfViewer({ url, v
       if (old && old !== task) old.destroy()
     }).catch((e) => { if (!cancelled && !String(e).includes('Missing PDF')) setError(String(e.message || e)) })
     return () => { cancelled = true }
-  }, [url, version])
+  }, [url])
 
   // Fit width.
   useEffect(() => {
@@ -133,7 +132,7 @@ const PdfViewer = forwardRef<PdfViewerHandle, Props>(function PdfViewer({ url, v
         <span className="muted zoom-label">{Math.round(scale * 100)}%</span>
         <button className="icon-btn" title="Zoom in" onClick={() => setZoom(Math.min(4, (zoom === 'fit' ? scale : zoom) + 0.15))}><ZoomIn size={16} /></button>
         <button className={`icon-btn ${zoom === 'fit' ? 'on' : ''}`} title="Fit width" onClick={() => setZoom('fit')}><Maximize2 size={15} /></button>
-        <a className="icon-btn" title="Download PDF" href={`${url}?v=${version}`} download="paper.pdf"><Download size={16} /></a>
+        <a className="icon-btn" title="Download PDF" href={url} download="paper.pdf"><Download size={16} /></a>
       </div>
       {error && <div className="pdf-error">{error}</div>}
       <div className="pdf-scroll" ref={scroller} onScroll={onScroll}>

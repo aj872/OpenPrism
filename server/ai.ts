@@ -9,7 +9,7 @@ import type { Request, Response } from 'express'
 
 interface ProviderCfg { baseUrl?: string; apiKey?: string; model?: string }
 
-function resolve(p: ProviderCfg = {}) {
+export function resolve(p: ProviderCfg = {}) {
   const baseUrl = (p.baseUrl || process.env.OPENPRISM_BASE_URL || 'https://openrouter.ai/api/v1').replace(/\/+$/, '')
   const apiKey = p.apiKey || process.env.OPENPRISM_API_KEY || ''
   const model = p.model || process.env.OPENPRISM_MODEL || ''
@@ -17,7 +17,7 @@ function resolve(p: ProviderCfg = {}) {
   return { baseUrl, apiKey, model }
 }
 
-function headers(apiKey: string) {
+export function headers(apiKey: string) {
   const h: Record<string, string> = { 'Content-Type': 'application/json', 'HTTP-Referer': 'https://github.com/aj872/OpenPrism', 'X-Title': 'OpenPrism' }
   if (apiKey) h.Authorization = `Bearer ${apiKey}`
   return h

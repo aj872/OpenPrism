@@ -1,4 +1,13 @@
 import { getSettings } from './settings'
+import { BROWSER_MODE } from './api'
+
+/** In the hosted build, local models (Ollama, LM Studio) are called straight from the browser. */
+const isLocal = (u: string) => /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?\b/.test(u)
+const direct = () => BROWSER_MODE && isLocal(getSettings().baseUrl)
+function directInit(body: unknown): RequestInit {
+  const s = getSettings()
+  return { method: 'POST', headers: { 'Content-Type': 'application/json', ...(s.apiKey ? { Authorization: `Bearer ${s.apiKey}` } : {}) }, body: JSON.stringify(body) }
+}
 
 export type ContentPart = { type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } }
 export interface ChatMessage { role: 'system' | 'user' | 'assistant'; content: string | ContentPart[] }
@@ -39,12 +48,12 @@ export async function streamChat(o: StreamOpts): Promise<string> {
     temperature: o.temperature ?? s.temperature,
   }
   if (o.maxTokens) body.max_tokens = o.maxTokens
-  const res = await fetch('/api/ai/chat', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: o.signal,
-  })
+  const res = direct()
+    ? await fetch(s.baseUrl.replace(/\/+$/, '') + '/chat/completions', { ...directInit({ ...body, provider: undefined }), signal: o.signal })
+    : await fetch('/api/ai/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: o.signal })
   if (!res.ok) {
     const j = await res.json().catch(() => ({}))
-    throw new AIError(j.error || `AI request failed (${res.status})`)
+    throw new AIError((typeof j.error === 'string' ? j.error : j.error?.message) || `AI request failed (${res.status})`)
   }
   const ctype = res.headers.get('content-type') || ''
   if (ctype.includes('application/json')) {
@@ -95,6 +104,11 @@ export function unfence(s: string): string {
 }
 
 export async function listModels(baseUrl: string, apiKey: string) {
+  if (BROWSER_MODE && isLocal(baseUrl)) {
+    const r = await fetch(baseUrl.replace(/\/+$/, '') + '/models', { headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : {} })
+    const j = await r.json()
+    return (j.data || []).map((m: any) => ({ id: m.id, name: m.id })) as { id: string; name: string; vision?: boolean; context?: number }[]
+  }
   const r = await fetch('/api/ai/models', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ provider: { baseUrl, apiKey } }) })
   const j = await r.json()
   if (!r.ok) throw new AIError(j.error || 'Could not list models')

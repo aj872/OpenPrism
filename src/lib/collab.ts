@@ -1,6 +1,9 @@
 import * as Y from 'yjs'
 import { WebsocketProvider } from 'y-websocket'
+import { Awareness } from 'y-protocols/awareness'
 import { getSettings } from './settings'
+import { BROWSER_MODE } from './api'
+import { localDoc } from './local'
 
 export interface Comment {
   id: string
@@ -19,21 +22,33 @@ export interface Peer { clientId: number; name: string; color: string; file?: st
 
 /** A live connection to one project: shared Yjs doc + presence. */
 export class ProjectSession {
-  doc = new Y.Doc()
-  provider: WebsocketProvider
+  doc: Y.Doc
+  /** Null in browser mode: the doc lives in IndexedDB and there is no server to sync with. */
+  provider: WebsocketProvider | null
+  awareness: Awareness
   synced: Promise<void>
   constructor(public projectId: string) {
-    const proto = location.protocol === 'https:' ? 'wss' : 'ws'
-    this.provider = new WebsocketProvider(`${proto}://${location.host}/yjs`, projectId, this.doc, { disableBc: true })
+    if (BROWSER_MODE) {
+      const l = localDoc(projectId)
+      this.doc = l.doc
+      this.provider = null
+      this.awareness = new Awareness(this.doc)
+      this.synced = l.ready
+    } else {
+      this.doc = new Y.Doc()
+      const proto = location.protocol === 'https:' ? 'wss' : 'ws'
+      const provider = new WebsocketProvider(`${proto}://${location.host}/yjs`, projectId, this.doc, { disableBc: true })
+      this.provider = provider
+      this.awareness = provider.awareness
+      this.synced = new Promise((res) => {
+        if (provider.synced) return res()
+        const h = (isSynced: boolean) => { if (isSynced) { provider.off('sync', h); res() } }
+        provider.on('sync', h)
+      })
+    }
     const s = getSettings()
     this.setUser(s.userName, s.userColor)
-    this.synced = new Promise((res) => {
-      if (this.provider.synced) return res()
-      const h = (isSynced: boolean) => { if (isSynced) { this.provider.off('sync', h); res() } }
-      this.provider.on('sync', h)
-    })
   }
-  get awareness() { return this.provider.awareness }
   setUser(name: string, color: string) {
     this.awareness.setLocalStateField('user', { name, color, colorLight: color + '33' })
   }
@@ -62,8 +77,12 @@ export class ProjectSession {
     if (i >= 0) this.comments.delete(i, 1)
   }
   destroy() {
-    this.provider.destroy()
-    this.doc.destroy()
+    if (this.provider) {
+      this.provider.destroy()
+      this.doc.destroy()
+    } else {
+      this.awareness.destroy() // the local doc is shared and stays open
+    }
   }
 }
 

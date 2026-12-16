@@ -10,7 +10,8 @@
     "dev:web": "vite",
     "build": "vite build",
     "start": "NODE_ENV=production tsx server/index.ts",
-    "typecheck": "tsc --noEmit -p ."
+    "typecheck": "tsc --noEmit -p .",
+    "build:vercel": "VITE_OPENPRISM_MODE=browser vite build && tsx scripts/prepare-tectonic.ts"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",
@@ -26,6 +27,8 @@
     "diff": "^9.0.0",
     "express": "^5.3.0",
     "fast-xml-parser": "^5.12.1",
+    "fflate": "^0.8.4",
+    "idb-keyval": "^6.3.0",
     "katex": "^0.19.1",
     "lib0": "^0.2.121",
     "lucide-react": "^1.92.0",
@@ -36,6 +39,7 @@
     "tsx": "^4.23.16",
     "ws": "^8.23.2",
     "y-codemirror.next": "^0.3.6",
+    "y-indexeddb": "^9.0.12",
     "y-protocols": "^1.0.7",
     "y-websocket": "^3.1.0",
     "yjs": "^13.6.33"
@@ -48,6 +52,7 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@types/ws": "^8.18.2",
+    "@vercel/node": "^41.0.0",
     "@vitejs/plugin-react": "^6.3.1",
     "concurrently": "^10.1.0",
     "typescript": "^7.0.2",

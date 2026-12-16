@@ -1,0 +1,11 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "vite",
+  "installCommand": "npm ci",
+  "buildCommand": "npm run build:vercel",
+  "outputDirectory": "dist",
+  "functions": {
+    "api/compile.ts": { "maxDuration": 300, "memory": 2048, "includeFiles": "vendor/tectonic/**" },
+    "api/ai/chat.ts": { "maxDuration": 300 }
+  }
+}

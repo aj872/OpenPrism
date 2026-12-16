@@ -13,7 +13,11 @@ GLM, MiniMax, GPT, Claude, Gemini, Llama, or a fully local model.
 
 </div>
 
-## Quick start
+## Try it
+
+**Hosted:** coming soon on Vercel. The browser-only build is ready (see below). Projects are saved privately in your browser.
+
+## Self-host (full version, with real-time collaboration)
 
 ```bash
 git clone https://github.com/aj872/OpenPrism && cd OpenPrism
@@ -21,7 +25,7 @@ npm install
 npm run build && npm start        # → http://localhost:3210
 ```
 
-Then click **Add API key**, paste any key, and you're done. OpenPrism detects the provider from
+Then click **add an API key**, paste any key, and you're done. OpenPrism detects the provider from
 the key (`sk-or-…` → OpenRouter, `sk-ant-…` → Anthropic, `gsk_…` → Groq, …) and fills in sensible
 models. No TeX install is needed: on first compile, OpenPrism downloads
 [Tectonic](https://tectonic-typesetting.github.io), a single-binary TeX engine that fetches only
@@ -34,6 +38,26 @@ With Docker:
 ```bash
 docker build -t openprism . && docker run -p 3210:3210 -v openprism-data:/data openprism
 ```
+
+### Hosted vs self-hosted
+
+The public site is a **browser-only** build (`npm run build:vercel`, `VITE_OPENPRISM_MODE=browser`):
+projects live in the visitor's IndexedDB, and compiling, the AI proxy and literature search run as
+stateless Vercel Functions. The compile function ships a Linux Tectonic binary plus a pre-warmed
+package cache, and runs with `--untrusted`.
+
+| | Hosted (Vercel) | Self-hosted (`npm start` / Docker) |
+|---|---|---|
+| AI assistant, citations, image → LaTeX, voice | ✅ | ✅ |
+| Compile + SyncTeX | ✅ (≤ 4.5 MB projects) | ✅ no limits |
+| Where projects live | your browser (export .zip to move) | server disk, plain folders |
+| Real-time co-editing | ❌ | ✅ |
+| Comments, history | ✅ (local) | ✅ (shared) |
+| Local models (Ollama / LM Studio) | ✅ called directly from your browser* | ✅ |
+
+\* Allow the site's origin in your local server, e.g. `OLLAMA_ORIGINS=https://openprism.vercel.app ollama serve`.
+
+To deploy your own copy: `vercel link && vercel deploy --prod`.
 
 ## Moving from Prism
 

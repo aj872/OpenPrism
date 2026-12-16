@@ -11,12 +11,9 @@ import zlib from 'node:zlib'
 import { spawn, execFileSync } from 'node:child_process'
 import { projectDir, safePath, META_DIR, readMeta } from './projects.js'
 
-export interface Diagnostic {
-  severity: 'error' | 'warning'
-  file?: string
-  line?: number
-  message: string
-}
+import { parseDiagnostics, type Diagnostic } from './texlog.js'
+import { parseSynctex, syncInverse as inverse, syncForward as forward, type SyncRecord } from '../src/lib/synctex.js'
+export type { Diagnostic }
 
 export interface CompileResult {
   ok: boolean
@@ -130,45 +127,8 @@ async function doCompile(id: string, mainOverride?: string): Promise<CompileResu
   return { ok: res.code === 0 && pdf, pdf, log: fullLog, diagnostics, durationMs: Date.now() - start, engine }
 }
 
-/** Parse Tectonic's summary lines and the TeX log into structured diagnostics. */
-export function parseDiagnostics(tool: string, texLog: string, main: string): Diagnostic[] {
-  const diags: Diagnostic[] = []
-  const seen = new Set<string>()
-  const push = (d: Diagnostic) => {
-    const k = `${d.severity}|${d.file}|${d.line}|${d.message}`
-    if (!seen.has(k)) { seen.add(k); diags.push(d) }
-  }
-  for (const line of tool.split(/\r?\n/)) {
-    const m = line.match(/^(error|warning): (?:([^\s:][^:]*\.(?:tex|bib|sty|cls)):(\d+): )?(.*)$/)
-    if (!m) continue
-    const msg = m[4].trim()
-    if (/^halted on potentially-recoverable error/.test(msg) || /^the TeX engine had an error/.test(msg)) continue
-    push({ severity: m[1] as any, file: m[2]?.replace(/^\.\//, ''), line: m[3] ? Number(m[3]) : undefined, message: msg })
-  }
-  // file-line-error style "./file.tex:12: message" and classic "! message ... l.12"
-  const lines = texLog.split(/\r?\n/)
-  for (let i = 0; i < lines.length; i++) {
-    const fl = lines[i].match(/^(\.?\/?[^:\s]+\.tex):(\d+): (.*)$/)
-    if (fl) { push({ severity: 'error', file: fl[1].replace(/^\.\//, ''), line: Number(fl[2]), message: fl[3] }); continue }
-    if (lines[i].startsWith('! ')) {
-      let ln: number | undefined
-      for (let j = i + 1; j < Math.min(i + 12, lines.length); j++) {
-        const l = lines[j].match(/^l\.(\d+)/)
-        if (l) { ln = Number(l[1]); break }
-      }
-      if (!diags.some((d) => d.severity === 'error' && d.line === ln && d.message.includes(lines[i].slice(2, 30))))
-        push({ severity: 'error', file: ln ? undefined : undefined, line: ln, message: lines[i].slice(2) })
-    }
-    const w = lines[i].match(/^(?:LaTeX|Package \w+) Warning: (.*?)(?: on input line (\d+))?\.?$/)
-    if (w) push({ severity: 'warning', line: w[2] ? Number(w[2]) : undefined, message: w[1] })
-  }
-  for (const d of diags) if (d.line && !d.file) d.file = main
-  return diags
-}
-
 // ---------------- SyncTeX ----------------
 
-interface SyncRecord { file: string; line: number; page: number; x: number; y: number; w: number; h: number; d: number; box: boolean }
 const syncCache = new Map<string, { mtime: number; recs: SyncRecord[] }>()
 
 function loadSync(id: string): SyncRecord[] {
@@ -177,79 +137,10 @@ function loadSync(id: string): SyncRecord[] {
   const mtime = fs.statSync(f).mtimeMs
   const cached = syncCache.get(id)
   if (cached && cached.mtime === mtime) return cached.recs
-  const text = zlib.gunzipSync(fs.readFileSync(f)).toString('utf8')
-  const root = projectDir(id)
-  const inputs = new Map<string, string>()
-  let unit = 1, xoff = 0, yoff = 0, mag = 1000
-  let page = 0
-  const recs: SyncRecord[] = []
-  const conv = (v: number) => ((v * unit) / 65536) * (mag / 1000) * (72 / 72.27)
-  for (const line of text.split('\n')) {
-    if (line.startsWith('Input:')) {
-      const m = line.match(/^Input:(\d+):(.*)$/)
-      if (m) {
-        let p = m[2]
-        if (path.isAbsolute(p)) p = path.relative(root, p)
-        inputs.set(m[1], p.replace(/^\.\//, '').split(path.sep).join('/'))
-      }
-      continue
-    }
-    if (line.startsWith('Unit:')) { unit = Number(line.slice(5)); continue }
-    if (line.startsWith('X Offset:')) { xoff = Number(line.slice(9)); continue }
-    if (line.startsWith('Y Offset:')) { yoff = Number(line.slice(9)); continue }
-    if (line.startsWith('Magnification:')) { mag = Number(line.slice(14)); continue }
-    const c = line[0]
-    if (c === '{') { page = Number(line.slice(1)); continue }
-    const m = line.match(/^([\[\(hvxkg$])(\d+),(\d+)(?:,\d+)?:(-?\d+),(-?\d+)(?::(-?\d+)(?:,(-?\d+),(-?\d+))?)?/)
-    if (!m) continue
-    const file = inputs.get(m[2])
-    if (!file) continue
-    const isBox = c === '[' || c === '(' || c === 'h' || c === 'v'
-    recs.push({
-      file, line: Number(m[3]), page,
-      x: conv(Number(m[4]) + xoff), y: conv(Number(m[5]) + yoff),
-      w: m[6] ? conv(Number(m[6])) : 0, h: m[7] ? conv(Number(m[7])) : 0, d: m[8] ? conv(Number(m[8])) : 0,
-      box: isBox,
-    })
-  }
+  const recs = parseSynctex(zlib.gunzipSync(fs.readFileSync(f)).toString('utf8'), projectDir(id))
   syncCache.set(id, { mtime, recs })
   return recs
 }
 
-/** PDF point (page, x, y from top-left, in PDF points) → source location. */
-export function syncInverse(id: string, page: number, x: number, y: number): { file: string; line: number } | null {
-  const recs = loadSync(id).filter((r) => r.page === page && r.line > 0)
-  if (!recs.length) return null
-  // Prefer the smallest hbox containing the point, else nearest record on the same text line.
-  let best: SyncRecord | null = null
-  let bestArea = Infinity
-  for (const r of recs) {
-    if (r.box && r.w > 0 && x >= r.x && x <= r.x + r.w && y >= r.y - r.h && y <= r.y + r.d) {
-      const area = r.w * (r.h + r.d)
-      if (area < bestArea) { best = r; bestArea = area }
-    }
-  }
-  if (best && bestArea < 40000) {
-    // Within the box, pick the closest point record (more precise line).
-    const pts = recs.filter((r) => !r.box && Math.abs(r.y - y) < 8)
-    let near: SyncRecord | null = null, nd = Infinity
-    for (const r of pts) { const dd = Math.abs(r.x - x) + Math.abs(r.y - y) * 3; if (dd < nd) { nd = dd; near = r } }
-    const pick = near && nd < 200 ? near : best
-    return { file: pick.file, line: pick.line }
-  }
-  let near: SyncRecord | null = null, nd = Infinity
-  for (const r of recs) { const dd = Math.abs(r.x - x) + Math.abs(r.y - y) * 3; if (dd < nd) { nd = dd; near = r } }
-  return near ? { file: near.file, line: near.line } : null
-}
-
-/** Source location → PDF position (page, y from top in PDF points). */
-export function syncForward(id: string, file: string, line: number): { page: number; x: number; y: number } | null {
-  const recs = loadSync(id).filter((r) => r.file === file)
-  if (!recs.length) return null
-  let bestLine = Infinity
-  for (const r of recs) if (r.line >= line && r.line < bestLine) bestLine = r.line
-  if (bestLine === Infinity) bestLine = Math.max(...recs.map((r) => r.line))
-  const hits = recs.filter((r) => r.line === bestLine)
-  const first = hits.sort((a, b) => a.page - b.page || a.y - b.y)[0]
-  return { page: first.page, x: first.x, y: first.y - (first.h || 10) }
-}
+export const syncInverse = (id: string, page: number, x: number, y: number) => inverse(loadSync(id), page, x, y)
+export const syncForward = (id: string, file: string, line: number) => forward(loadSync(id), file, line)

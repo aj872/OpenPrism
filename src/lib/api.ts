@@ -20,7 +20,7 @@ const json = (method: string, body?: unknown): RequestInit => ({
 })
 const P = (id: string) => `/api/projects/${encodeURIComponent(id)}`
 
-export const api = {
+const serverApi = {
   config: () => fetch('/api/config').then((r) => j<ServerConfig>(r)),
   projects: () => fetch('/api/projects').then((r) => j<ProjectMeta[]>(r)),
   createProject: (name: string, template: string) => fetch('/api/projects', json('POST', { name, template })).then((r) => j<ProjectMeta>(r)),
@@ -33,10 +33,14 @@ export const api = {
   upload: (id: string, path: string, data: Blob) => fetch(`${P(id)}/upload?path=${encodeURIComponent(path)}`, { method: 'POST', body: data }).then((r) => j(r)),
   deleteFile: (id: string, path: string) => fetch(`${P(id)}/files?path=${encodeURIComponent(path)}`, { method: 'DELETE' }).then((r) => j(r)),
   rename: (id: string, from: string, to: string) => fetch(`${P(id)}/rename`, json('POST', { from, to })).then((r) => j(r)),
-  rawUrl: (id: string, path: string) => `${P(id)}/raw/${path.split('/').map(encodeURIComponent).join('/')}`,
   compile: (id: string) => fetch(`${P(id)}/compile`, json('POST', {})).then((r) => j<CompileResult>(r)),
-  pdfUrl: (id: string) => `${P(id)}/output.pdf`,
-  zipUrl: (id: string) => `${P(id)}/export.zip`,
+  pdfUrl: async (id: string): Promise<string | null> => {
+    const u = `${P(id)}/output.pdf`
+    const r = await fetch(u, { method: 'HEAD' }).catch(() => null)
+    return r?.ok ? `${u}?v=${Date.now()}` : null
+  },
+  downloadZip: async (id: string, _name: string) => { location.href = `${P(id)}/export.zip` },
+  rawBlobUrl: async (id: string, path: string) => `${P(id)}/raw/${path.split('/').map(encodeURIComponent).join('/')}`,
   syncInverse: (id: string, page: number, x: number, y: number) =>
     fetch(`${P(id)}/synctex/inverse?page=${page}&x=${x}&y=${y}`).then((r) => j<{ file: string; line: number } | null>(r)),
   syncForward: (id: string, file: string, line: number) =>
@@ -49,3 +53,9 @@ export const api = {
   crossref: (q: string, max = 10) => fetch(`/api/lit/crossref?q=${encodeURIComponent(q)}&max=${max}`).then((r) => j<Paper[]>(r)),
   doi: (doi: string) => fetch(`/api/lit/doi?doi=${encodeURIComponent(doi)}`).then((r) => j<{ bibtex: string }>(r)),
 }
+
+/** Hosted (Vercel) builds keep projects in the browser; self-hosted builds use the Node server. */
+export const BROWSER_MODE = import.meta.env.VITE_OPENPRISM_MODE === 'browser'
+
+import { localApi } from './local'
+export const api: typeof serverApi = BROWSER_MODE ? { ...serverApi, ...localApi } as typeof serverApi : serverApi

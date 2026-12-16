@@ -6,3 +6,5 @@ data/
 !.env.example
 .DS_Store
 *.log
+vendor/
+.vercel

@@ -6,7 +6,7 @@ import {
   History, ImagePlus, AlertTriangle, CheckCircle2, Moon, Sun, MessageSquarePlus, Crosshair, PanelRightClose, Wand2, Wifi, WifiOff, FileArchive,
   ChevronUp, ChevronDown, Send,
 } from 'lucide-react'
-import { api, type CompileResult, type FileEntry, type Paper, type ProjectMeta, type ServerConfig } from '../lib/api'
+import { api, BROWSER_MODE, type CompileResult, type FileEntry, type Paper, type ProjectMeta, type ServerConfig } from '../lib/api'
 import { ProjectSession, applyToYText, type Comment, type Peer } from '../lib/collab'
 import { useSettings, setSettings, aiConfigured, getSettings } from '../lib/settings'
 import { planEdit, type EditBlock } from '../lib/edits'
@@ -36,8 +36,7 @@ export default function Workspace({ projectId, config, onBack }: { projectId: st
   const [showImage, setShowImage] = useState(false)
   const [compiling, setCompiling] = useState(false)
   const [result, setResult] = useState<CompileResult | null>(null)
-  const [pdfVersion, setPdfVersion] = useState(0)
-  const [hasPdf, setHasPdf] = useState(false)
+  const [pdfSrc, setPdfSrc] = useState<string | null>(null)
   const [logOpen, setLogOpen] = useState(false)
   const [rev, setRev] = useState(0) // bumps when any text changes (throttled)
   const [peers, setPeers] = useState<Peer[]>([])
@@ -75,7 +74,7 @@ export default function Workspace({ projectId, config, onBack }: { projectId: st
       await s.synced
       if (cancelled) return
       setReady(true)
-      fetch(api.pdfUrl(projectId), { method: 'HEAD' }).then((r) => { if (r.ok) { setHasPdf(true); setPdfVersion(Date.now()) } })
+      api.pdfUrl(projectId).then((u) => { if (u) setPdfSrc(u) })
       compile()
     }).catch((e) => { toast(e.message, 'err'); onBack() })
     return () => { cancelled = true; s?.destroy() }
@@ -105,10 +104,10 @@ export default function Workspace({ projectId, config, onBack }: { projectId: st
     const onAw = () => setPeers(session.peers())
     session.awareness.on('change', onAw)
     const onStatus = (e: { status: string }) => setConnected(e.status === 'connected')
-    session.provider.on('status', onStatus)
+    session.provider?.on('status', onStatus)
     return () => {
       doc.off('update', onUpdate); session.meta.unobserve(onTree); session.comments.unobserve(onComments)
-      session.awareness.off('change', onAw); session.provider.off('status', onStatus); clearTimeout(t)
+      session.awareness.off('change', onAw); session.provider?.off('status', onStatus); clearTimeout(t)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session, projectId])
@@ -157,7 +156,7 @@ export default function Workspace({ projectId, config, onBack }: { projectId: st
     try {
       const r = await api.compile(projectId)
       setResult(r)
-      if (r.pdf) { setHasPdf(true); setPdfVersion(Date.now()); setHistoryKey((k) => k + 1) }
+      if (r.pdf) { setPdfSrc(await api.pdfUrl(projectId)); setHistoryKey((k) => k + 1) }
       if (!r.ok && !auto) setLogOpen(true)
     } catch (e: any) {
       toast(`Compile failed: ${e.message}`, 'err')
@@ -517,9 +516,9 @@ export default function Workspace({ projectId, config, onBack }: { projectId: st
           <span className="avatar me" style={{ background: settings.userColor }} title={`You (${settings.userName})`}>{settings.userName.replace('Anonymous ', '')[0]}</span>
         </div>
         <button className="btn ghost" title="Convert a photo, whiteboard, handwriting or drawing to LaTeX (⌘⇧E)" onClick={() => (aiReady ? setShowImage(true) : setShowSettings(true))}><ImagePlus size={16} /> Image → LaTeX</button>
-        <button className="btn ghost" title="Copy link: anyone who can reach this server can edit with you in real time"
-          onClick={() => { navigator.clipboard.writeText(location.href); toast('Link copied: share it with co-authors on this server', 'ok') }}><Share2 size={16} /> Share</button>
-        <a className="icon-btn" title="Download source (.zip)" href={api.zipUrl(projectId)}><FileArchive size={17} /></a>
+        {!BROWSER_MODE && <button className="btn ghost" title="Copy link: anyone who can reach this server can edit with you in real time"
+          onClick={() => { navigator.clipboard.writeText(location.href); toast('Link copied: share it with co-authors on this server', 'ok') }}><Share2 size={16} /> Share</button>}
+        <button className="icon-btn" title="Download source (.zip)" onClick={() => api.downloadZip(projectId, meta.name)}><FileArchive size={17} /></button>
         <button className="icon-btn" title="Toggle theme" onClick={() => setSettings({ theme: settings.theme === 'dark' ? 'light' : 'dark' })}>{settings.theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}</button>
         <button className="icon-btn" title="Settings & API key" onClick={() => setShowSettings(true)}><SettingsIcon size={17} /></button>
         <button className={`btn compile ${compiling ? 'busy' : ''}`} onClick={() => compile()} title="Compile (⌘S / ⌘↵)">
@@ -589,9 +588,7 @@ export default function Workspace({ projectId, config, onBack }: { projectId: st
               )}
               {ready && !activeIsText && active && (
                 <div className="binary-view">
-                  {/\.(png|jpe?g|gif|svg|webp)$/i.test(active) ? <img src={api.rawUrl(projectId, active)} alt={active} />
-                    : /\.pdf$/i.test(active) ? <iframe title={active} src={api.rawUrl(projectId, active)} />
-                    : <p className="muted">Binary file: {active}</p>}
+                  <RawPreview projectId={projectId} path={active} />
                 </div>
               )}
               {inline && (
@@ -632,7 +629,7 @@ export default function Workspace({ projectId, config, onBack }: { projectId: st
           </section>
           <div className="splitter" onPointerDown={dragSplit} />
           <section className="pdf-col" style={{ flexBasis: `${(1 - split) * 100}%` }}>
-            <PdfViewer ref={pdfRef} url={hasPdf ? api.pdfUrl(projectId) : null} version={pdfVersion} onInverseSync={inverseSync}
+            <PdfViewer ref={pdfRef} url={pdfSrc} onInverseSync={inverseSync}
               empty={compiling ? <><Loader2 className="spin" /><p>Compiling… the first build downloads the LaTeX packages it needs.</p></> : <><Play /><p>Press Compile (⌘S) to build the PDF.</p></>} />
           </section>
         </div>
@@ -647,7 +644,9 @@ export default function Workspace({ projectId, config, onBack }: { projectId: st
       </div>
 
       <footer className="statusbar">
-        <span className={connected ? 'ok' : 'err'}>{connected ? <Wifi size={12} /> : <WifiOff size={12} />} {connected ? 'Live' : 'Reconnecting…'}</span>
+        {BROWSER_MODE
+          ? <span title="This project is stored in this browser. Download the .zip to back it up or move it.">Saved in this browser</span>
+          : <span className={connected ? 'ok' : 'err'}>{connected ? <Wifi size={12} /> : <WifiOff size={12} />} {connected ? 'Live' : 'Reconnecting…'}</span>}
         <span>{derived.words.toLocaleString()} words</span>
         <span>{peers.length + 1} editing</span>
         <div className="spacer" />
@@ -661,4 +660,13 @@ export default function Workspace({ projectId, config, onBack }: { projectId: st
       {showImage && <ImageToLatexModal visionModel={settings.visionModel || settings.chatModel} onClose={() => setShowImage(false)} onInsert={insertVision} onSaveImage={saveImageAsFigure} />}
     </div>
   )
+}
+
+function RawPreview({ projectId, path }: { projectId: string; path: string }) {
+  const [src, setSrc] = useState<string | null>(null)
+  useEffect(() => { let on = true; api.rawBlobUrl(projectId, path).then((u) => { if (on) setSrc(u) }); return () => { on = false } }, [projectId, path])
+  if (!src) return <Loader2 className="spin" />
+  if (/\.(png|jpe?g|gif|svg|webp)$/i.test(path)) return <img src={src} alt={path} />
+  if (/\.pdf$/i.test(path)) return <iframe title={path} src={src} />
+  return <p className="muted">Binary file: {path}</p>
 }

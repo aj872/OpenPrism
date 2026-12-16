@@ -87,7 +87,7 @@ const defaults = (): Settings => {
     ghostText: false, autoApply: false, autoCompile: true,
     userName: 'Anonymous ' + ANIMALS[Math.floor(Math.random() * ANIMALS.length)],
     userColor: COLORS[Math.floor(Math.random() * COLORS.length)],
-    theme: window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light',
+    theme: 'light',
     temperature: 0.3,
   }
 }
