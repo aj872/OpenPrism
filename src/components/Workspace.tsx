@@ -394,11 +394,12 @@ export default function Workspace({ projectId, config, onBack }: { projectId: st
     setFiles(await api.files(projectId))
     toast(`Uploaded ${list.length} file${list.length > 1 ? 's' : ''}`, 'ok')
   }
-  const rename = async (path: string) => {
-    const to = await askText('Rename / move', { value: path, ok: 'Rename' })
+  const rename = async (path: string, dest?: string) => {
+    const to = dest ?? await askText('Rename / move', { value: path, ok: 'Rename' })
     if (!to || to === path) return
     try {
       await api.rename(projectId, path, to)
+      if (dest) toast(`Moved to ${to}. Update any \\input or \\includegraphics paths that point to it.`, 'ok')
       setFiles(await api.files(projectId))
       if (active === path || active.startsWith(path + '/')) setActive(to + active.slice(path.length))
       setMeta(await api.project(projectId))
@@ -545,7 +546,7 @@ export default function Workspace({ projectId, config, onBack }: { projectId: st
         {left && (
           <aside className="sidebar">
             {left === 'files' && <FileTree files={files} active={active} mainFile={meta.mainFile} peersByFile={peersByFile} onOpen={(p) => setActive(p)}
-              onNewFile={newFile} onNewFolder={newFolder} onUpload={upload} onRename={rename} onDelete={del} onSetMain={setMain} />}
+              onNewFile={newFile} onNewFolder={newFolder} onUpload={upload} onRename={(p) => rename(p)} onMove={(p, to) => rename(p, to)} onDelete={del} onSetMain={setMain} />}
             {left === 'outline' && <OutlinePanel items={derived.outline} words={derived.words} onJump={openFile} />}
             {left === 'lit' && <LiteraturePanel aiReady={aiReady} existingKeys={new Set(derived.bib.map((b) => b.key))} onCite={cite} onAddBib={(b) => addBib(b)}
               getSnippet={() => {

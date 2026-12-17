@@ -47,6 +47,7 @@ interface Props {
   onNewFolder: (dir: string) => void
   onUpload: (dir: string, files: FileList) => void
   onRename: (path: string) => void
+  onMove: (path: string, to: string) => void
   onDelete: (path: string) => void
   onSetMain: (path: string) => void
 }
@@ -57,6 +58,19 @@ export default function FileTree(p: Props) {
   const [menu, setMenu] = useState<{ path: string; dir: boolean; x: number; y: number } | null>(null)
   const [dropDir, setDropDir] = useState<string | null>(null)
 
+  const MIME = 'application/x-openprism-path'
+  const isMove = (e: React.DragEvent) => e.dataTransfer.types.includes(MIME)
+  /** Move a dragged file/folder into `dir` ('' = project root). */
+  const moveInto = (e: React.DragEvent, dir: string) => {
+    const from = e.dataTransfer.getData(MIME)
+    if (!from) return
+    const name = from.split('/').pop()!
+    const to = dir ? `${dir}/${name}` : name
+    if (to === from || dir === from || dir.startsWith(from + '/')) return
+    p.onMove(from, to)
+  }
+  const parentOf = (path: string) => path.split('/').slice(0, -1).join('/')
+
   const toggle = (path: string) => setClosed((s) => { const n = new Set(s); n.has(path) ? n.delete(path) : n.add(path); return n })
 
   const render = (n: Node, depth: number): React.ReactNode => n.children.map((c) => (
@@ -66,9 +80,21 @@ export default function FileTree(p: Props) {
         style={{ paddingLeft: 8 + depth * 14 }}
         onClick={() => (c.dir ? toggle(c.path) : p.onOpen(c.path))}
         onContextMenu={(e) => { e.preventDefault(); setMenu({ path: c.path, dir: c.dir, x: e.clientX, y: e.clientY }) }}
-        onDragOver={(e) => { if (c.dir) { e.preventDefault(); setDropDir(c.path) } }}
-        onDragLeave={() => setDropDir(null)}
-        onDrop={(e) => { if (c.dir && e.dataTransfer.files.length) { e.preventDefault(); e.stopPropagation(); setDropDir(null); p.onUpload(c.path, e.dataTransfer.files) } }}
+        draggable
+        onDragStart={(e) => { e.dataTransfer.setData(MIME, c.path); e.dataTransfer.effectAllowed = 'move' }}
+        onDragEnd={() => setDropDir(null)}
+        onDragOver={(e) => {
+          const target = c.dir ? c.path : parentOf(c.path)
+          e.preventDefault(); e.stopPropagation()
+          if (isMove(e)) e.dataTransfer.dropEffect = 'move'
+          if (dropDir !== target) setDropDir(target)
+        }}
+        onDrop={(e) => {
+          const target = c.dir ? c.path : parentOf(c.path)
+          e.preventDefault(); e.stopPropagation(); setDropDir(null)
+          if (isMove(e)) moveInto(e, target)
+          else if (e.dataTransfer.files.length) p.onUpload(target, e.dataTransfer.files)
+        }}
         title={c.path}
       >
         {c.dir ? (closed.has(c.path) ? <ChevronRight size={13} /> : <ChevronDown size={13} />) : <span style={{ width: 13 }} />}
@@ -83,9 +109,13 @@ export default function FileTree(p: Props) {
 
   return (
     <div className="file-tree"
-      onDragOver={(e) => { e.preventDefault(); if (!dropDir) setDropDir('') }}
-      onDragLeave={(e) => { if (e.currentTarget === e.target) setDropDir(null) }}
-      onDrop={(e) => { e.preventDefault(); setDropDir(null); if (e.dataTransfer.files.length) p.onUpload('', e.dataTransfer.files) }}
+      onDragOver={(e) => { e.preventDefault(); if (dropDir !== '') setDropDir('') }}
+      onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as globalThis.Node | null)) setDropDir(null) }}
+      onDrop={(e) => {
+        e.preventDefault(); setDropDir(null)
+        if (isMove(e)) moveInto(e, '')
+        else if (e.dataTransfer.files.length) p.onUpload('', e.dataTransfer.files)
+      }}
       onClick={() => setMenu(null)}>
       <div className="panel-head">
         <span>Files</span>
@@ -98,7 +128,7 @@ export default function FileTree(p: Props) {
         </label>
       </div>
       <div className={`tree-body ${dropDir === '' ? 'drop' : ''}`}>{render(tree, 0)}</div>
-      <div className="tree-hint muted">Drop files here to upload</div>
+      <div className="tree-hint muted">Drag files onto a folder to move them, or drop files from your computer to upload</div>
       {menu && (
         <div className="ctx-menu" style={{ left: menu.x, top: menu.y }} onMouseLeave={() => setMenu(null)}>
           {menu.dir && <button onClick={() => { p.onNewFile(menu.path); setMenu(null) }}><FilePlus size={14} /> New file here</button>}

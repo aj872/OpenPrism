@@ -50,7 +50,9 @@ async function setup() {
 
 function run(args: string[], cwd: string, timeoutMs: number): Promise<{ code: number; out: string }> {
   return new Promise((resolve) => {
-    const p = spawn(BIN, args, { cwd, env: { ...process.env, TECTONIC_CACHE_DIR: CACHE, HOME: '/tmp' } })
+    // A minimal environment: nothing from the function's own env (credentials, tokens) reaches TeX.
+    const env = { PATH: '/usr/bin:/bin', HOME: '/tmp', LANG: 'C.UTF-8', TECTONIC_CACHE_DIR: CACHE }
+    const p = spawn(BIN, args, { cwd, env })
     let out = ''
     p.stdout.on('data', (d) => (out += d))
     p.stderr.on('data', (d) => (out += d))
@@ -58,6 +60,19 @@ function run(args: string[], cwd: string, timeoutMs: number): Promise<{ code: nu
     p.on('close', (code) => { clearTimeout(t); resolve({ code: code ?? 1, out }) })
     p.on('error', (e) => { clearTimeout(t); resolve({ code: 1, out: out + '\n' + e.message }) })
   })
+}
+
+/**
+ * TeX can \\input any file the process can read. Refuse sources that point at system locations.
+ * (Defense in depth: the compiler also runs with --untrusted and an empty environment, and the
+ * deployment holds no secrets of its own.)
+ */
+const SYSTEM_PATH = /(?<![\w.:/-])\/(proc|etc|var|sys|dev|root|home|opt|usr|tmp|run|mnt|lib|lib64|bin|sbin|boot|srv)(?![\w-])/
+const SNEAKY = /\bself\/(environ|fd|root|cwd)\b|(^|[{\s,=])\.\.\//
+function checkSource(path: string, text: string) {
+  if (SYSTEM_PATH.test(text) || SNEAKY.test(text)) {
+    throw new Error(`${path} refers to a system path (like /etc or /proc) or to a file outside the project. The hosted compiler only reads files inside your project.`)
+  }
 }
 
 function safeRel(p: string) {
@@ -78,6 +93,7 @@ export async function POST(req: Request) {
   const dir = fs.mkdtempSync('/tmp/op-')
   try {
     for (const [p, f] of Object.entries<any>(files)) {
+      if (typeof f?.t === 'string') checkSource(p, f.t)
       const abs = path.join(dir, safeRel(p))
       fs.mkdirSync(path.dirname(abs), { recursive: true })
       fs.writeFileSync(abs, typeof f?.t === 'string' ? f.t : Buffer.from(f?.b || '', 'base64'))
@@ -110,7 +126,10 @@ export async function POST(req: Request) {
       engine: 'tectonic',
     })
   } catch (e: any) {
-    return json({ error: e.message }, 500)
+    const blocked = /system path/.test(e.message)
+    return json(blocked
+      ? { ok: false, pdf: null, log: e.message, diagnostics: [{ severity: 'error', message: e.message }], durationMs: Date.now() - start, engine: 'tectonic' }
+      : { error: e.message }, blocked ? 200 : 500)
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
   }
