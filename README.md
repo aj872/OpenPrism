@@ -15,7 +15,7 @@ GLM, MiniMax, GPT, Claude, Gemini, Llama, or a fully local model.
 
 ## Try it
 
-**Hosted:** coming soon on Vercel. The browser-only build is ready (see below). Projects are saved privately in your browser.
+**Hosted:** **https://openprism-alpha.vercel.app**. Open it, paste a key, write. Projects are saved privately in your browser.
 
 ## Self-host (full version, with real-time collaboration)
 
@@ -55,7 +55,7 @@ package cache, and runs with `--untrusted`.
 | Comments, history | ✅ (local) | ✅ (shared) |
 | Local models (Ollama / LM Studio) | ✅ called directly from your browser* | ✅ |
 
-\* Allow the site's origin in your local server, e.g. `OLLAMA_ORIGINS=https://openprism.vercel.app ollama serve`.
+\* Allow the site's origin in your local server, e.g. `OLLAMA_ORIGINS=https://openprism-alpha.vercel.app ollama serve`.
 
 To deploy your own copy: `vercel link && vercel deploy --prod`.
 

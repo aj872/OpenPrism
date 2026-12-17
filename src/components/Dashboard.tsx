@@ -43,9 +43,8 @@ export default function Dashboard({ config, onOpen }: { config: ServerConfig | n
         <section className="abstract">
           <h4>Abstract</h4>
           <p>
-            A LaTeX editor where the AI reads your entire project (every section, equation, figure and citation)
-            and edits it in place. Bring your own model: DeepSeek, Qwen, Kimi, GLM, GPT, Claude, or one running on your
-            own machine. Paste a key and start writing. Free and open source.
+            OpenPrism is an AI-native, open-source LaTeX editor. <b>BYOM</b> (bring your own model): DeepSeek, Qwen,
+            Kimi, GLM, GPT, Claude, or one running on your own machine. Paste a key and create a new project.
           </p>
         </section>
 
